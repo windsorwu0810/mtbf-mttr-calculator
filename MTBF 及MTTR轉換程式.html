@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MTBF / MTTR 計算器</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Arial; margin: 0; background:#0b1220; color:#e8eefc; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 28px 18px 40px; }
+    .card { background:#111a2e; border:1px solid #223055; border-radius:16px; padding:18px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p { margin: 6px 0 14px; color:#b9c7ee; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { display:block; font-size: 12px; color:#b9c7ee; margin: 10px 0 6px; }
+    input, select { width:100%; padding:10px 12px; border-radius:12px; border:1px solid #223055; background:#0b1220; color:#e8eefc; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    button { padding:10px 12px; border-radius:12px; border:1px solid #2b3b6b; background:#1b2a52; color:#e8eefc; cursor:pointer; }
+    button:hover { filter: brightness(1.08); }
+    .out { margin-top:14px; display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    .kpi { background:#0b1220; border:1px solid #223055; border-radius:16px; padding:14px; }
+    .kpi .t { font-size: 12px; color:#b9c7ee; }
+    .kpi .v { font-size: 22px; margin-top:6px; }
+    .warn { margin-top: 10px; color:#ffcc80; font-size: 12px; }
+    .foot { margin-top: 12px; font-size: 12px; color:#98a7d6; line-height: 1.6; }
+    @media (max-width:720px){ .grid{grid-template-columns:1fr;} .out{grid-template-columns:1fr;} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>MTBF / MTTR 計算器（Netlify 前端版）</h1>
+      <p>輸入資料後自動計算：MTBF、MTTR、Availability（可用度）。</p>
+
+      <div class="grid">
+        <div>
+          <label>總運行時間（Uptime / Operating Time）</label>
+          <input id="opTime" type="number" min="0" step="any" value="1000" />
+        </div>
+        <div>
+          <label>總維修時間（Total Downtime / Repair Time）</label>
+          <input id="repairTime" type="number" min="0" step="any" value="50" />
+        </div>
+
+        <div>
+          <label>故障次數（Number of Failures）</label>
+          <input id="failCount" type="number" min="0" step="1" value="10" />
+        </div>
+
+        <div>
+          <label>時間單位（顯示用）</label>
+          <select id="unit">
+            <option value="hours" selected>小時 (hours)</option>
+            <option value="minutes">分鐘 (minutes)</option>
+            <option value="days">天 (days)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px;">
+        <button id="calcBtn">計算</button>
+        <button id="resetBtn">重設範例值</button>
+      </div>
+
+      <div class="out">
+        <div class="kpi">
+          <div class="t">MTBF（平均故障間隔時間）</div>
+          <div class="v" id="mtbf">—</div>
+        </div>
+        <div class="kpi">
+          <div class="t">MTTR（平均修復時間）</div>
+          <div class="v" id="mttr">—</div>
+        </div>
+        <div class="kpi">
+          <div class="t">Availability（可用度）</div>
+          <div class="v" id="avail">—</div>
+        </div>
+      </div>
+
+      <div class="warn" id="warn"></div>
+
+      <div class="foot">
+        <div><b>公式</b></div>
+        <div>MTBF = 總運行時間 ÷ 故障次數</div>
+        <div>MTTR = 總維修時間 ÷ 故障次數</div>
+        <div>Availability = MTBF ÷ (MTBF + MTTR)</div>
+        <div style="margin-top:8px;">
+          注意：不同公司可能把「運行時間」定義為「總時間 - 停機時間」，或把維修/等待/物流延遲拆成 MDT/MTTR 等，必要時可再擴充。
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  function fmt(n, digits=3){
+    if (!isFinite(n)) return "—";
+    // 去除多餘尾數
+    return Number(n.toFixed(digits)).toString();
+  }
+
+  function calc(){
+    const opTime = Number($("opTime").value);
+    const repairTime = Number($("repairTime").value);
+    const failCount = Number($("failCount").value);
+    const unit = $("unit").value;
+
+    $("warn").textContent = "";
+
+    if (opTime < 0 || repairTime < 0 || failCount < 0){
+      $("warn").textContent = "請輸入非負數。";
+      $("mtbf").textContent = "—";
+      $("mttr").textContent = "—";
+      $("avail").textContent = "—";
+      return;
+    }
+
+    if (failCount === 0){
+      $("warn").textContent = "故障次數為 0：MTBF/MTTR 無法用「除以故障次數」計算。你可以改用觀測期間或設定為 N/A。";
+      $("mtbf").textContent = "N/A";
+      $("mttr").textContent = "N/A";
+      $("avail").textContent = "N/A";
+      return;
+    }
+
+    const mtbf = opTime / failCount;
+    const mttr = repairTime / failCount;
+    const avail = mtbf / (mtbf + mttr);
+
+    $("mtbf").textContent = `${fmt(mtbf)} ${unit}`;
+    $("mttr").textContent = `${fmt(mttr)} ${unit}`;
+    $("avail").textContent = `${fmt(avail * 100, 2)} %`;
+  }
+
+  function reset(){
+    $("opTime").value = 1000;
+    $("repairTime").value = 50;
+    $("failCount").value = 10;
+    $("unit").value = "hours";
+    calc();
+  }
+
+  $("calcBtn").addEventListener("click", calc);
+  $("resetBtn").addEventListener("click", reset);
+
+  // 也可做成即時更新
+  ["opTime","repairTime","failCount","unit"].forEach(id => {
+    $(id).addEventListener("input", calc);
+    $(id).addEventListener("change", calc);
+  });
+
+  calc();
+</script>
+</body>
+</html>
